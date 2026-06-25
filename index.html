@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EyeType Web - Blink Typing Prototype</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <style>
+    :root{
+      --bg:#07111f;
+      --panel:#101c2e;
+      --panel-2:#14243a;
+      --text:#eef6ff;
+      --muted:#9fb4c9;
+      --brand:#57d4ff;
+      --brand-2:#9bffbd;
+      --warn:#ffd166;
+      --danger:#ff6b6b;
+      --ok:#76ff9c;
+      --line:rgba(255,255,255,.12);
+      --shadow:0 16px 45px rgba(0,0,0,.35);
+      --radius:22px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(87,212,255,.18), transparent 32%),
+        radial-gradient(circle at bottom right, rgba(155,255,189,.12), transparent 30%),
+        var(--bg);
+      color:var(--text);
+      min-height:100vh;
+    }
+    .app{width:min(1440px,96vw);margin:0 auto;padding:24px 0 40px}
+    header{
+      display:flex;gap:18px;justify-content:space-between;align-items:flex-start;margin-bottom:18px;
+    }
+    .title-card{
+      background:linear-gradient(135deg, rgba(87,212,255,.16), rgba(155,255,189,.08));
+      border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;box-shadow:var(--shadow);flex:1;
+    }
+    h1{margin:0;font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;line-height:1.05}
+    .subtitle{margin:10px 0 0;color:var(--muted);font-size:16px;line-height:1.6;max-width:1000px}
+    .badges{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+    .badge{
+      border:1px solid var(--line);background:rgba(255,255,255,.06);color:var(--text);
+      padding:8px 12px;border-radius:999px;font-size:13px;display:inline-flex;gap:8px;align-items:center;
+    }
+    .badge .dot{width:10px;height:10px;border-radius:50%;background:var(--warn);box-shadow:0 0 14px currentColor}
+    .badge.ok .dot{background:var(--ok)}
+    .badge.danger .dot{background:var(--danger)}
+    .grid{display:grid;grid-template-columns: 1.05fr .95fr;gap:18px}
+    @media(max-width:1050px){.grid{grid-template-columns:1fr} header{display:block}.side-stat{margin-top:12px}}
+    .panel{
+      background:rgba(16,28,46,.92);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;
+    }
+    .panel-head{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;background:rgba(255,255,255,.03)}
+    .panel-head h2{margin:0;font-size:18px}
+    .panel-body{padding:18px}
+    .camera-wrap{position:relative;aspect-ratio:16/10;background:#050b13;border-radius:18px;overflow:hidden;border:1px solid var(--line)}
+    video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:none}
+    canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+    .camera-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;color:var(--muted)}
+    .camera-placeholder strong{font-size:22px;color:var(--text);margin-bottom:8px}
+    .meter-row{display:grid;grid-template-columns:1fr 110px;gap:12px;align-items:center;margin-top:14px}
+    .bar{height:16px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden;border:1px solid var(--line);position:relative}
+    .bar span{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--brand),var(--brand-2));transition:width .12s linear}
+    .bar .threshold-line{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--warn);left:55%;box-shadow:0 0 10px rgba(255,209,102,.8)}
+    .value-box{font-variant-numeric:tabular-nums;text-align:right;color:var(--brand-2);font-weight:700}
+    .controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+    @media(max-width:520px){.controls{grid-template-columns:1fr}}
+    button,.buttonish{
+      border:none;border-radius:15px;padding:12px 14px;font-weight:800;font-size:14px;cursor:pointer;color:#06111f;
+      background:linear-gradient(135deg,var(--brand),var(--brand-2));box-shadow:0 8px 18px rgba(87,212,255,.14);transition:.18s transform,.18s filter,.18s opacity;
+    }
+    button:hover{transform:translateY(-1px);filter:brightness(1.08)}
+    button:disabled{opacity:.45;cursor:not-allowed;transform:none;filter:none}
+    button.secondary{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--line);box-shadow:none}
+    button.warn{background:linear-gradient(135deg,#ffd166,#ffb703);color:#201500}
+    button.danger{background:linear-gradient(135deg,#ff8e8e,#ff6b6b);color:#240707}
+    .settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+    @media(max-width:640px){.settings{grid-template-columns:1fr}}
+    label.small{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}
+    input[type="range"]{width:100%;accent-color:var(--brand)}
+    .tip{margin-top:12px;color:var(--muted);font-size:13px;line-height:1.55;background:rgba(255,255,255,.05);padding:12px 14px;border-radius:14px;border:1px solid var(--line)}
+    .text-output{width:100%;min-height:134px;border-radius:18px;border:1px solid var(--line);background:#07111f;color:var(--text);padding:16px;font-size:24px;line-height:1.45;resize:vertical;outline:none}
+    .text-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px}
+    @media(max-width:640px){.text-actions{grid-template-columns:repeat(2,1fr)}}
+    .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 12px}
+    .tab{background:rgba(255,255,255,.07);color:var(--text);border:1px solid var(--line);box-shadow:none;padding:10px 14px}
+    .tab.active{background:linear-gradient(135deg,var(--brand),var(--brand-2));color:#06111f;border:none}
+    .scan-area{display:none}.scan-area.active{display:block}
+    .keyboard-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+    @media(max-width:560px){.keyboard-grid{grid-template-columns:repeat(5,1fr)}}
+    .key,.quick-btn{
+      min-height:48px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.065);color:var(--text);
+      display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;user-select:none;position:relative;overflow:hidden;
+    }
+    .key.command{font-size:14px;color:#06111f;background:linear-gradient(135deg,rgba(87,212,255,.85),rgba(155,255,189,.85))}
+    .key.active,.quick-btn.active{
+      outline:4px solid rgba(255,209,102,.95);box-shadow:0 0 0 7px rgba(255,209,102,.18),0 0 26px rgba(255,209,102,.45);
+      transform:scale(1.03);background:rgba(255,209,102,.18);
+    }
+    .quick-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    @media(max-width:700px){.quick-grid{grid-template-columns:1fr 1fr}}
+    .quick-btn{justify-content:flex-start;text-align:left;padding:14px;min-height:68px;font-size:16px;line-height:1.35;cursor:pointer}
+    .quick-btn.emergency{background:rgba(255,107,107,.15);border-color:rgba(255,107,107,.45)}
+    .dash-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    @media(max-width:800px){.dash-grid{grid-template-columns:repeat(2,1fr)}}
+    .stat{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:18px;padding:15px;min-height:96px}
+    .stat .num{font-size:30px;font-weight:900;letter-spacing:-.04em;color:var(--brand-2);font-variant-numeric:tabular-nums}
+    .stat .label{color:var(--muted);font-size:13px;margin-top:4px;line-height:1.35}
+    .log{max-height:170px;overflow:auto;background:#07111f;border:1px solid var(--line);border-radius:16px;padding:12px;color:var(--muted);font-size:13px;line-height:1.5;margin-top:12px}
+    .side-stat{min-width:220px;background:rgba(16,28,46,.9);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+    .side-stat .big{font-size:28px;font-weight:900;color:var(--brand-2);font-variant-numeric:tabular-nums}
+    .pill-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    .mini-pill{border:1px solid var(--line);background:rgba(255,255,255,.06);padding:6px 9px;border-radius:999px;color:var(--muted);font-size:12px}
+    .footer-note{margin-top:16px;color:var(--muted);font-size:13px;line-height:1.6;text-align:center}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <section class="title-card">
+        <h1>EyeType Web</h1>
+        <p class="subtitle">ต้นแบบเว็บพิมพ์ข้อความด้วยการกะพริบตา สำหรับผู้ที่ไม่สามารถใช้มือพิมพ์ได้ เช่น ผู้ป่วยติดเตียง ผู้ป่วย ALS ผู้พิการแขนขา หรือผู้ที่มีข้อจำกัดด้านการเคลื่อนไหว</p>
+        <div class="badges">
+          <span class="badge" id="cameraBadge"><span class="dot"></span><span>กล้องยังไม่เริ่ม</span></span>
+          <span class="badge" id="faceBadge"><span class="dot"></span><span>ยังไม่พบใบหน้า</span></span>
+          <span class="badge"><span class="dot"></span><span>โหมดเลือก: กะพริบสั้น = เลือก / หลับตานาน = ลบ</span></span>
+        </div>
+      </section>
+      <aside class="side-stat">
+        <div style="color:var(--muted);font-size:13px">ตัวอักษรที่กำลังสแกน</div>
+        <div class="big" id="currentScanLabel">-</div>
+        <div class="pill-row">
+          <span class="mini-pill" id="scanModePill">Keyboard</span>
+          <span class="mini-pill" id="scanStatePill">หยุดสแกน</span>
+        </div>
+      </aside>
+    </header>
+
+    <main class="grid">
+      <section class="panel">
+        <div class="panel-head">
+          <h2>1) กล้อง + ตรวจจับดวงตา</h2>
+          <span style="color:var(--muted);font-size:13px" id="fpsLabel">FPS: -</span>
+        </div>
+        <div class="panel-body">
+          <div class="camera-wrap">
+            <video class="input_video" playsinline></video>
+            <canvas class="output_canvas" width="960" height="600"></canvas>
+            <div class="camera-placeholder" id="cameraPlaceholder">
+              <strong>กด “เริ่มใช้งานกล้อง”</strong>
+              <span>ควรเปิดผ่าน HTTPS หรือ VS Code Live Server / localhost เพื่อให้เบราว์เซอร์อนุญาตใช้เว็บแคม</span>
+            </div>
+          </div>
+
+          <div class="meter-row">
+            <div class="bar" title="Eye Aspect Ratio">
+              <span id="earBar"></span>
+              <div class="threshold-line" id="thresholdLine"></div>
+            </div>
+            <div class="value-box" id="earValue">EAR -</div>
+          </div>
+
+          <div class="controls">
+            <button id="startBtn">เริ่มใช้งานกล้อง</button>
+            <button class="secondary" id="stopScanBtn">หยุด/เริ่มสแกน</button>
+            <button class="secondary" id="calOpenBtn">คาลิเบรต: ลืมตาปกติ</button>
+            <button class="secondary" id="calClosedBtn">คาลิเบรต: หลับตา</button>
+            <button class="warn" id="simulateBlinkBtn">ทดสอบกะพริบตา</button>
+            <button class="danger" id="markErrorBtn">นับว่าเลือกผิด</button>
+          </div>
+
+          <div class="settings">
+            <div>
+              <label class="small" for="thresholdSlider">Blink Threshold / ความไวตรวจจับตาปิด: <b id="thresholdText">0.210</b></label>
+              <input id="thresholdSlider" type="range" min="0.120" max="0.360" step="0.005" value="0.210" />
+            </div>
+            <div>
+              <label class="small" for="speedSlider">ความเร็วสแกนปุ่ม: <b id="speedText">750 ms</b></label>
+              <input id="speedSlider" type="range" min="350" max="1500" step="50" value="750" />
+            </div>
+          </div>
+
+          <div class="tip">
+            วิธีใช้: เริ่มกล้อง → คาลิเบรตตอนลืมตาและหลับตา → มองที่หน้าจอ → รอปุ่มที่ต้องการไฮไลต์ → กะพริบสั้นเพื่อเลือก หากเลือกผิดให้หลับตาค้างประมาณ 0.7–1.5 วินาทีเพื่อลบตัวล่าสุด
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>2) พิมพ์ข้อความ / คำสั่งด่วน / Dashboard</h2>
+          <span style="color:var(--muted);font-size:13px" id="lastBlinkLabel">Blink: -</span>
+        </div>
+        <div class="panel-body">
+          <textarea id="outputText" class="text-output" placeholder="ข้อความที่เลือกด้วยการกะพริบตาจะแสดงที่นี่..."></textarea>
+          <div class="text-actions">
+            <button id="speakBtn">พูดออกเสียง</button>
+            <button class="secondary" id="spaceBtn">เว้นวรรค</button>
+            <button class="secondary" id="backspaceBtn">ลบ</button>
+            <button class="danger" id="clearBtn">ล้างข้อความ</button>
+          </div>
+
+          <div class="tabs">
+            <button class="tab active" data-tab="keyboard">แป้นพิมพ์</button>
+            <button class="tab" data-tab="quick">คำสั่งด่วน</button>
+            <button class="tab" data-tab="dashboard">Dashboard</button>
+          </div>
+
+          <section class="scan-area active" id="keyboardArea">
+            <div class="keyboard-grid" id="keyboardGrid"></div>
+          </section>
+
+          <section class="scan-area" id="quickArea">
+            <div class="quick-grid" id="quickGrid"></div>
+          </section>
+
+          <section class="scan-area" id="dashboardArea">
+            <div class="dash-grid">
+              <div class="stat"><div class="num" id="statBlinks">0</div><div class="label">จำนวน blink ที่ตรวจพบ</div></div>
+              <div class="stat"><div class="num" id="statSelects">0</div><div class="label">จำนวนครั้งที่เลือกปุ่ม</div></div>
+              <div class="stat"><div class="num" id="statChars">0</div><div class="label">จำนวนตัวอักษรในข้อความ</div></div>
+              <div class="stat"><div class="num" id="statCpm">0</div><div class="label">ความเร็วพิมพ์โดยประมาณ ตัวอักษร/นาที</div></div>
+              <div class="stat"><div class="num" id="statErrors">0</div><div class="label">จำนวนครั้งที่เลือกผิด</div></div>
+              <div class="stat"><div class="num" id="statErrorRate">0%</div><div class="label">Error rate จากการทดลอง</div></div>
+            </div>
+            <div class="log" id="eventLog">ระบบพร้อมใช้งาน<br></div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div class="footer-note">
+      หมายเหตุ: ไฟล์นี้เป็นต้นแบบเพื่อการแข่งขัน/สาธิต ใช้ Computer Vision บนเว็บผ่าน MediaPipe FaceMesh และประมวลผลในเครื่องผู้ใช้ กล้องอาจต้องเปิดผ่าน localhost หรือ HTTPS
+    </div>
+  </div>
+
+  <script>
+    const videoElement = document.querySelector('.input_video');
+    const canvasElement = document.querySelector('.output_canvas');
+    const canvasCtx = canvasElement.getContext('2d');
+    const cameraPlaceholder = document.getElementById('cameraPlaceholder');
+    const startBtn = document.getElementById('startBtn');
+    const stopScanBtn = document.getElementById('stopScanBtn');
+    const calOpenBtn = document.getElementById('calOpenBtn');
+    const calClosedBtn = document.getElementById('calClosedBtn');
+    const simulateBlinkBtn = document.getElementById('simulateBlinkBtn');
+    const markErrorBtn = document.getElementById('markErrorBtn');
+    const thresholdSlider = document.getElementById('thresholdSlider');
+    const speedSlider = document.getElementById('speedSlider');
+    const thresholdText = document.getElementById('thresholdText');
+    const speedText = document.getElementById('speedText');
+    const earBar = document.getElementById('earBar');
+    const earValue = document.getElementById('earValue');
+    const thresholdLine = document.getElementById('thresholdLine');
+    const outputText = document.getElementById('outputText');
+    const speakBtn = document.getElementById('speakBtn');
+    const spaceBtn = document.getElementById('spaceBtn');
+    const backspaceBtn = document.getElementById('backspaceBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const keyboardGrid = document.getElementById('keyboardGrid');
+    const quickGrid = document.getElementById('quickGrid');
+    const cameraBadge = document.getElementById('cameraBadge');
+    const faceBadge = document.getElementById('faceBadge');
+    const currentScanLabel = document.getElementById('currentScanLabel');
+    const scanModePill = document.getElementById('scanModePill');
+    const scanStatePill = document.getElementById('scanStatePill');
+    const lastBlinkLabel = document.getElementById('lastBlinkLabel');
+    const fpsLabel = document.getElementById('fpsLabel');
+    const eventLog = document.getElementById('eventLog');
+
+    const statBlinks = document.getElementById('statBlinks');
+    const statSelects = document.getElementById('statSelects');
+    const statChars = document.getElementById('statChars');
+    const statCpm = document.getElementById('statCpm');
+    const statErrors = document.getElementById('statErrors');
+    const statErrorRate = document.getElementById('statErrorRate');
+
+    const keyboardItems = [
+      'ก','ข','ค','ง','จ','ฉ','ช','ซ',
+      'ญ','ด','ต','ท','น','บ','ป','ผ',
+      'พ','ฟ','ม','ย','ร','ล','ว','ส',
+      'ห','อ','ะ','า','ิ','ี','ึ','ื',
+      'ุ','ู','เ','แ','โ','ไ','ใ','ำ',
+      'ั','่','้','๊','๋','์','A','B',
+      'C','D','E','F','G','H','I','J',
+      'K','L','M','N','O','P','Q','R',
+      'S','T','U','V','W','X','Y','Z',
+      {label:'เว้นวรรค', value:' ', command:'space'},
+      {label:'ลบ', value:'BACKSPACE', command:'backspace'},
+      {label:'พูด', value:'SPEAK', command:'speak'},
+      {label:'ล้าง', value:'CLEAR', command:'clear'}
+    ];
+
+    const quickItems = [
+      'สวัสดีครับ/ค่ะ',
+      'หิวน้ำ',
+      'หิวข้าว',
+      'เจ็บ',
+      'ปวดหัว',
+      'ปวดท้อง',
+      'ต้องการพัก',
+      'ช่วยพลิกตัว',
+      'ต้องการพบครู/พยาบาล',
+      'โทรหาผู้ปกครอง',
+      'เปิดไฟ',
+      'ปิดไฟ',
+      'หนาว',
+      'ร้อน',
+      'ขอบคุณครับ/ค่ะ',
+      {label:'ฉุกเฉิน ช่วยด้วย', emergency:true}
+    ];
+
+    let currentTab = 'keyboard';
+    let activeScanIndex = 0;
+    let scanTimer = null;
+    let scanning = true;
+    let threshold = parseFloat(thresholdSlider.value);
+    let currentEAR = null;
+    let smoothedEAR = null;
+    let openEAR = null;
+    let closedEAR = null;
+    let blinkState = 'open';
+    let blinkStart = 0;
+    let blinkCooldownUntil = 0;
+    let camera = null;
+    let faceMesh = null;
+    let streamStarted = false;
+    let lastFrameTime = performance.now();
+    let frames = 0;
+    let fps = 0;
+
+    const metrics = {
+      blinks:0,
+      selects:0,
+      chars:0,
+      errors:0,
+      startTime:Date.now()
+    };
+
+    function log(message){
+      const time = new Date().toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      eventLog.innerHTML = `[${time}] ${message}<br>` + eventLog.innerHTML;
+    }
+
+    function setBadge(el, type, text){
+      el.classList.remove('ok','danger');
+      if(type) el.classList.add(type);
+      el.querySelector('span:last-child').textContent = text;
+    }
+
+    function distance(a,b){
+      return Math.hypot(a.x-b.x, a.y-b.y);
+    }
+
+    function calcEAR(landmarks, side){
+      // Eye Aspect Ratio: vertical eye opening divided by horizontal eye width.
+      // MediaPipe FaceMesh landmark indices commonly used for blink detection.
+      const idx = side === 'left'
+        ? {outer:33, inner:133, up1:160, low1:144, up2:158, low2:153}
+        : {outer:362, inner:263, up1:385, low1:380, up2:387, low2:373};
+      const h = distance(landmarks[idx.outer], landmarks[idx.inner]);
+      const v1 = distance(landmarks[idx.up1], landmarks[idx.low1]);
+      const v2 = distance(landmarks[idx.up2], landmarks[idx.low2]);
+      if(!h) return 0;
+      return (v1 + v2) / (2 * h);
+    }
+
+    function updateEARDisplay(){
+      if(currentEAR == null){
+        earValue.textContent = 'EAR -';
+        earBar.style.width = '0%';
+        return;
+      }
+      const pct = Math.max(0, Math.min(100, (currentEAR / 0.42) * 100));
+      earBar.style.width = pct.toFixed(0) + '%';
+      const thresholdPct = Math.max(0, Math.min(100, (threshold / 0.42) * 100));
+      thresholdLine.style.left = thresholdPct + '%';
+      earValue.textContent = 'EAR ' + currentEAR.toFixed(3);
+    }
+
+    function updateStats(){
+      const elapsedMin = Math.max((Date.now() - metrics.startTime) / 60000, 0.01);
+      metrics.chars = outputText.value.length;
+      const cpm = Math.round(metrics.chars / elapsedMin);
+      const errorRate = metrics.selects + metrics.errors > 0
+        ? Math.round((metrics.errors / (metrics.selects + metrics.errors)) * 100)
+        : 0;
+      statBlinks.textContent = metrics.blinks;
+      statSelects.textContent = metrics.selects;
+      statChars.textContent = metrics.chars;
+      statCpm.textContent = cpm;
+      statErrors.textContent = metrics.errors;
+      statErrorRate.textContent = errorRate + '%';
+    }
+
+    function renderKeyboard(){
+      keyboardGrid.innerHTML = '';
+      keyboardItems.forEach((item, idx) => {
+        const div = document.createElement('div');
+        div.className = 'key' + (typeof item === 'object' ? ' command' : '');
+        div.dataset.index = idx;
+        div.textContent = typeof item === 'object' ? item.label : item;
+        div.addEventListener('click', () => activateItem(idx));
+        keyboardGrid.appendChild(div);
+      });
+    }
+
+    function renderQuick(){
+      quickGrid.innerHTML = '';
+      quickItems.forEach((item, idx) => {
+        const obj = typeof item === 'object' ? item : {label:item};
+        const div = document.createElement('div');
+        div.className = 'quick-btn' + (obj.emergency ? ' emergency' : '');
+        div.dataset.index = idx;
+        div.textContent = obj.label;
+        div.addEventListener('click', () => activateItem(idx));
+        quickGrid.appendChild(div);
+      });
+    }
+
+    function currentElements(){
+      if(currentTab === 'quick') return Array.from(quickGrid.children);
+      if(currentTab === 'keyboard') return Array.from(keyboardGrid.children);
+      return [];
+    }
+
+    function setActiveScan(){
+      const elements = currentElements();
+      document.querySelectorAll('.key.active,.quick-btn.active').forEach(el => el.classList.remove('active'));
+      if(!elements.length){
+        currentScanLabel.textContent = '-';
+        return;
+      }
+      activeScanIndex = activeScanIndex % elements.length;
+      const el = elements[activeScanIndex];
+      el.classList.add('active');
+      currentScanLabel.textContent = el.textContent;
+      scanModePill.textContent = currentTab === 'quick' ? 'Quick Command' : 'Keyboard';
+    }
+
+    function startScanning(){
+      stopScanning(false);
+      scanning = true;
+      scanStatePill.textContent = 'กำลังสแกน';
+      setActiveScan();
+      scanTimer = setInterval(() => {
+        const elements = currentElements();
+        if(elements.length){
+          activeScanIndex = (activeScanIndex + 1) % elements.length;
+          setActiveScan();
+        }
+      }, parseInt(speedSlider.value,10));
+    }
+
+    function stopScanning(setState=true){
+      if(scanTimer) clearInterval(scanTimer);
+      scanTimer = null;
+      if(setState){
+        scanning = false;
+        scanStatePill.textContent = 'หยุดสแกน';
+      }
+    }
+
+    function appendText(text){
+      outputText.value += text;
+      outputText.focus();
+      metrics.chars = outputText.value.length;
+      updateStats();
+    }
+
+    function backspace(){
+      outputText.value = outputText.value.slice(0,-1);
+      updateStats();
+      log('ลบตัวอักษรล่าสุด');
+    }
+
+    function speakText(){
+      const text = outputText.value.trim();
+      if(!text){
+        log('ยังไม่มีข้อความสำหรับอ่านออกเสียง');
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'th-TH';
+      utterance.rate = 0.92;
+      utterance.pitch = 1;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+      log('อ่านออกเสียง: ' + text.slice(0,60));
+    }
+
+    function clearText(){
+      outputText.value = '';
+      updateStats();
+      log('ล้างข้อความทั้งหมด');
+    }
+
+    function activateItem(index = activeScanIndex){
+      if(currentTab === 'keyboard'){
+        const item = keyboardItems[index];
+        if(typeof item === 'object'){
+          if(item.command === 'space') appendText(' ');
+          if(item.command === 'backspace') backspace();
+          if(item.command === 'speak') speakText();
+          if(item.command === 'clear') clearText();
+          log('เลือกคำสั่ง: ' + item.label);
+        }else{
+          appendText(item);
+          log('เลือกตัวอักษร: ' + item);
+        }
+      }else if(currentTab === 'quick'){
+        const item = quickItems[index];
+        const label = typeof item === 'object' ? item.label : item;
+        appendText((outputText.value && !outputText.value.endsWith(' ') ? ' ' : '') + label + ' ');
+        log('เลือกคำสั่งด่วน: ' + label);
+        if(typeof item === 'object' && item.emergency){
+          speakText();
+        }
+      }
+      metrics.selects++;
+      updateStats();
+    }
+
+    function registerBlink(durationMs, source='camera'){
+      metrics.blinks++;
+      lastBlinkLabel.textContent = `Blink: ${Math.round(durationMs)} ms`;
+      if(durationMs >= 120 && durationMs <= 650){
+        log(`ตรวจพบกะพริบสั้น ${Math.round(durationMs)} ms → เลือกปุ่ม`);
+        activateItem(activeScanIndex);
+      }else if(durationMs > 650 && durationMs <= 1500){
+        log(`ตรวจพบหลับตานาน ${Math.round(durationMs)} ms → ลบตัวล่าสุด`);
+        backspace();
+      }else{
+        log(`ตรวจพบการปิดตา ${Math.round(durationMs)} ms แต่ไม่นับเป็นคำสั่ง`);
+      }
+      updateStats();
+    }
+
+    function processBlinkByEAR(ear){
+      const now = performance.now();
+      const closed = ear < threshold;
+      if(now < blinkCooldownUntil) return;
+      if(closed && blinkState === 'open'){
+        blinkState = 'closed';
+        blinkStart = now;
+      }
+      if(!closed && blinkState === 'closed'){
+        const duration = now - blinkStart;
+        blinkState = 'open';
+        blinkCooldownUntil = now + 260;
+        registerBlink(duration);
+      }
+    }
+
+    function drawEyePoints(landmarks, w, h){
+      const points = [33,133,160,144,158,153,362,263,385,380,387,373];
+      canvasCtx.save();
+      canvasCtx.fillStyle = '#57d4ff';
+      points.forEach(i => {
+        const p = landmarks[i];
+        canvasCtx.beginPath();
+        canvasCtx.arc(p.x*w, p.y*h, 3.5, 0, Math.PI*2);
+        canvasCtx.fill();
+      });
+      canvasCtx.restore();
+    }
+
+    function onResults(results){
+      cameraPlaceholder.style.display = 'none';
+      canvasCtx.save();
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+      frames++;
+      const now = performance.now();
+      if(now - lastFrameTime >= 1000){
+        fps = frames;
+        frames = 0;
+        lastFrameTime = now;
+        fpsLabel.textContent = 'FPS: ' + fps;
+      }
+
+      if(results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0){
+        const landmarks = results.multiFaceLandmarks[0];
+        setBadge(faceBadge, 'ok', 'พบใบหน้าและดวงตา');
+        const leftEAR = calcEAR(landmarks, 'left');
+        const rightEAR = calcEAR(landmarks, 'right');
+        const rawEAR = (leftEAR + rightEAR) / 2;
+        smoothedEAR = smoothedEAR == null ? rawEAR : (smoothedEAR * 0.72 + rawEAR * 0.28);
+        currentEAR = smoothedEAR;
+        updateEARDisplay();
+        processBlinkByEAR(currentEAR);
+        drawEyePoints(landmarks, canvasElement.width, canvasElement.height);
+
+        canvasCtx.fillStyle = currentEAR < threshold ? 'rgba(255,107,107,.88)' : 'rgba(118,255,156,.88)';
+        canvasCtx.fillRect(14, 14, 230, 36);
+        canvasCtx.fillStyle = '#06111f';
+        canvasCtx.font = 'bold 16px system-ui';
+        canvasCtx.fillText(currentEAR < threshold ? 'EYES CLOSED' : 'EYES OPEN', 26, 38);
+      }else{
+        setBadge(faceBadge, 'danger', 'ไม่พบใบหน้า');
+        currentEAR = null;
+        updateEARDisplay();
+      }
+      canvasCtx.restore();
+    }
+
+    async function startCamera(){
+      if(streamStarted) return;
+      if(typeof FaceMesh === 'undefined' || typeof Camera === 'undefined'){
+        alert('โหลด MediaPipe ไม่สำเร็จ กรุณาเชื่อมต่ออินเทอร์เน็ตแล้วเปิดไฟล์ใหม่อีกครั้ง');
+        return;
+      }
+      try{
+        faceMesh = new FaceMesh({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`});
+        faceMesh.setOptions({
+          maxNumFaces: 1,
+          refineLandmarks: true,
+          minDetectionConfidence: 0.55,
+          minTrackingConfidence: 0.55
+        });
+        faceMesh.onResults(onResults);
+        camera = new Camera(videoElement, {
+          onFrame: async () => await faceMesh.send({image: videoElement}),
+          width: 960,
+          height: 600
+        });
+        await camera.start();
+        streamStarted = true;
+        setBadge(cameraBadge, 'ok', 'กล้องกำลังทำงาน');
+        startBtn.disabled = true;
+        log('เริ่มกล้องสำเร็จ');
+        startScanning();
+      }catch(err){
+        console.error(err);
+        setBadge(cameraBadge, 'danger', 'กล้องเปิดไม่ได้');
+        alert('เปิดกล้องไม่ได้: ควรเปิดผ่าน HTTPS หรือ localhost / VS Code Live Server และอนุญาตสิทธิ์กล้อง');
+        log('เปิดกล้องไม่สำเร็จ: ' + err.message);
+      }
+    }
+
+    function calibrateOpen(){
+      if(currentEAR == null){ alert('ยังไม่พบค่า EAR กรุณาเริ่มกล้องและให้เห็นใบหน้าก่อน'); return; }
+      openEAR = currentEAR;
+      if(closedEAR != null){
+        threshold = (openEAR + closedEAR) / 2;
+        thresholdSlider.value = threshold.toFixed(3);
+        updateThresholdUI();
+      }
+      log('บันทึกค่าลืมตา: ' + openEAR.toFixed(3));
+    }
+
+    function calibrateClosed(){
+      if(currentEAR == null){ alert('ยังไม่พบค่า EAR กรุณาเริ่มกล้องและให้เห็นใบหน้าก่อน'); return; }
+      closedEAR = currentEAR;
+      if(openEAR != null){
+        threshold = (openEAR + closedEAR) / 2;
+        thresholdSlider.value = threshold.toFixed(3);
+        updateThresholdUI();
+      }
+      log('บันทึกค่าหลับตา: ' + closedEAR.toFixed(3));
+    }
+
+    function updateThresholdUI(){
+      threshold = parseFloat(thresholdSlider.value);
+      thresholdText.textContent = threshold.toFixed(3);
+      updateEARDisplay();
+    }
+
+    function changeTab(tab){
+      currentTab = tab;
+      document.querySelectorAll('.tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tab));
+      document.getElementById('keyboardArea').classList.toggle('active', tab === 'keyboard');
+      document.getElementById('quickArea').classList.toggle('active', tab === 'quick');
+      document.getElementById('dashboardArea').classList.toggle('active', tab === 'dashboard');
+      activeScanIndex = 0;
+      if(tab === 'dashboard'){
+        stopScanning(true);
+      }else{
+        startScanning();
+      }
+      setActiveScan();
+      updateStats();
+    }
+
+    startBtn.addEventListener('click', startCamera);
+    stopScanBtn.addEventListener('click', () => {
+      if(scanning) stopScanning(true); else startScanning();
+    });
+    calOpenBtn.addEventListener('click', calibrateOpen);
+    calClosedBtn.addEventListener('click', calibrateClosed);
+    simulateBlinkBtn.addEventListener('click', () => registerBlink(220, 'manual'));
+    markErrorBtn.addEventListener('click', () => { metrics.errors++; updateStats(); log('ผู้ใช้ทำเครื่องหมายว่าเลือกผิด 1 ครั้ง'); });
+    thresholdSlider.addEventListener('input', updateThresholdUI);
+    speedSlider.addEventListener('input', () => {
+      speedText.textContent = speedSlider.value + ' ms';
+      if(scanning) startScanning();
+    });
+    speakBtn.addEventListener('click', speakText);
+    spaceBtn.addEventListener('click', () => appendText(' '));
+    backspaceBtn.addEventListener('click', backspace);
+    clearBtn.addEventListener('click', clearText);
+    outputText.addEventListener('input', updateStats);
+    document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => changeTab(btn.dataset.tab)));
+
+    renderKeyboard();
+    renderQuick();
+    updateThresholdUI();
+    updateStats();
+    startScanning();
+
+    if(location.protocol === 'file:'){
+      log('คำแนะนำ: หากกล้องไม่ขึ้น ให้เปิดไฟล์ผ่าน VS Code Live Server หรือ localhost');
+    }
+  </script>
+</body>
+</html>
